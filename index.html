@@ -1,0 +1,1311 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>VHDL Viewer v2 - Waveform & Circuit</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#1e1e2e;font-family:'Segoe UI',sans-serif;color:#ddd;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+.header{background:linear-gradient(90deg,#1a3a5c,#2a5a8c);padding:6px 16px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #0d2540}
+.header h1{font-size:14px;color:#fff;font-weight:600}
+.header .badge{background:#4fc3f7;color:#000;font-size:10px;padding:1px 8px;border-radius:8px;font-weight:700}
+.main{flex:1;display:flex;overflow:hidden}
+.sidebar{width:340px;min-width:340px;background:#181828;border-right:2px solid #333;display:flex;flex-direction:column}
+.tabs{display:flex;background:#12121f}
+.tab{flex:1;padding:8px;text-align:center;font-size:12px;cursor:pointer;border-bottom:2px solid transparent;color:#888;transition:.2s}
+.tab.active{color:#4fc3f7;border-bottom-color:#4fc3f7;background:#1a1a2e}
+.tab:hover{color:#aaa}
+.editor-wrap{flex:1;display:flex;flex-direction:column;overflow:hidden}
+.code-area{flex:1;background:#0d0d1a;color:#c5e1a5;font-family:'Consolas',monospace;font-size:12px;border:none;resize:none;padding:8px;outline:none;line-height:1.6;display:none}
+.code-area.active{display:block}
+.run-btn{margin:8px;padding:10px;background:linear-gradient(135deg,#2e7d32,#43a047);color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:700;cursor:pointer;transition:.2s;letter-spacing:1px}
+.run-btn:hover{background:linear-gradient(135deg,#388e3c,#66bb6a);transform:translateY(-1px)}
+.right{flex:1;display:flex;flex-direction:column;overflow:hidden}
+.circuit-panel{height:55%;background:#141422;border-bottom:2px solid #333;position:relative;overflow:hidden}
+.circuit-panel .panel-title{position:absolute;top:6px;left:10px;font-size:11px;color:#888;z-index:1}
+#circuitCanvas{position:absolute;top:0;left:0}
+.wave-wrapper{flex:1;display:flex;flex-direction:column;overflow:hidden}
+.wave-toolbar{background:#252535;padding:3px 8px;display:flex;align-items:center;gap:4px;border-bottom:1px solid #444;font-size:11px}
+.wave-toolbar button{background:#333;border:1px solid #555;color:#ccc;padding:2px 8px;font-size:11px;cursor:pointer;border-radius:2px}
+.wave-toolbar button:hover{background:#444}
+.wave-content{flex:1;display:flex;overflow:hidden}
+.sig-panel{width:180px;min-width:180px;background:#1a1a2e;border-right:1px solid #444;display:flex;flex-direction:column}
+.sig-hdr{background:#252540;padding:4px 8px;font-size:11px;color:#aaa;font-weight:700;border-bottom:1px solid #444}
+.sig-list{flex:1;overflow-y:auto}
+.sig-row{height:28px;display:flex;align-items:center;padding:0 8px;border-bottom:1px solid #2a2a40;font-size:12px}
+.sig-row .dir{margin-right:5px;font-size:9px}
+.sig-row .dir.in{color:#4ec9b0}
+.sig-row .dir.out{color:#ce9178}
+.sig-row .tp{color:#666;font-size:10px;margin-left:auto}
+.val-panel{width:50px;background:#1a1a2e;border-right:1px solid #444;display:flex;flex-direction:column}
+.val-hdr{background:#252540;padding:4px;font-size:11px;color:#aaa;font-weight:700;border-bottom:1px solid #444;text-align:center}
+.val-row{height:28px;display:flex;align-items:center;justify-content:center;border-bottom:1px solid #2a2a40;font-size:12px;color:#4fc3f7;font-weight:700}
+.wave-canvas-wrap{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.ruler-area{height:40px;background:#252530;border-bottom:1px solid #444}
+.wave-area{flex:1;position:relative;overflow:hidden}
+.wave-area canvas,.ruler-area canvas{position:absolute;top:0;left:0}
+.cursor-line{position:absolute;top:0;width:1px;background:#ff0;height:100%;pointer-events:none;z-index:5;display:none}
+.cursor-label{position:absolute;top:-16px;transform:translateX(-50%);background:#ff0;color:#000;font-size:9px;padding:0 4px;white-space:nowrap;font-weight:700}
+.status{background:#007acc;padding:2px 10px;font-size:11px;color:#fff}
+.no-data{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#555;font-size:14px}
+</style>
+</head>
+<body>
+<div class="header">
+<h1>📊 VHDL Viewer</h1>
+<span class="badge">Waveform & Circuit</span>
+</div>
+<div class="main">
+<div class="sidebar">
+<div class="tabs">
+<div class="tab active" onclick="switchTab(0)">Design</div>
+<div class="tab" onclick="switchTab(1)">Testbench</div>
+</div>
+<div class="editor-wrap">
+<textarea id="designCode" class="code-area active" spellcheck="false"></textarea>
+<textarea id="tbCode" class="code-area" spellcheck="false"></textarea>
+</div>
+<button class="run-btn" onclick="runSimulation()">▶ シミュレーション実行</button>
+</div>
+<div class="right">
+<div class="circuit-panel">
+<span class="panel-title">回路図 (Schematic)</span>
+<canvas id="circuitCanvas"></canvas>
+<div class="no-data" id="circNoData">コードを入力して実行してください</div>
+</div>
+<div class="wave-wrapper">
+<div class="wave-toolbar">
+<button onclick="zoomIn()">🔍+</button>
+<button onclick="zoomOut()">🔍−</button>
+<button onclick="zoomFit()">Fit</button>
+<span style="margin-left:8px;color:#999">Time: <span id="simTimeLabel" style="color:#4fc3f7">-</span></span>
+</div>
+<div class="wave-content">
+<div class="sig-panel"><div class="sig-hdr">Name</div><div class="sig-list" id="sigList"></div></div>
+<div class="val-panel"><div class="val-hdr">Val</div><div id="valList"></div></div>
+<div class="wave-canvas-wrap" id="wavePanel">
+<div class="ruler-area"><canvas id="rulerCanvas"></canvas></div>
+<div class="wave-area" id="waveArea">
+<canvas id="waveCanvas"></canvas>
+<div class="cursor-line" id="cursorLine"><div class="cursor-label" id="cursorLabel"></div></div>
+</div>
+<div class="no-data" id="waveNoData">波形なし</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="status" id="statusBar">Ready</div>
+<script>
+// ===== PARSER =====
+function parseEntities(code) {
+  var entities = {};
+  var regex = /entity\s+(\w+)\s+is\s+Port\s*\(([\s\S]*?)\)\s*;/gi;
+  var match;
+  while ((match = regex.exec(code)) !== null) {
+    var name = match[1];
+    var body = match[2];
+    var ports = [];
+    body.split(';').forEach(function(s) {
+      s = s.trim(); if (!s) return;
+      var pm = s.match(/(\w+)\s*:\s*(in|out|inout)\s+(\w+)/i);
+      if (pm) ports.push({name: pm[1], dir: pm[2].toLowerCase(), type: pm[3]});
+    });
+    entities[name.toLowerCase()] = {name: name, ports: ports};
+  }
+  
+  // HALFADDER_KOUZOU がコード内にない場合のフォールバック定義
+  if (!entities['halfadder_kouzou']) {
+    entities['halfadder_kouzou'] = {
+      name: 'HALFADDER_KOUZOU',
+      ports: [
+        {name: 'A', dir: 'in', type: 'STD_LOGIC'},
+        {name: 'B', dir: 'in', type: 'STD_LOGIC'},
+        {name: 'S', dir: 'out', type: 'STD_LOGIC'},
+        {name: 'C', dir: 'out', type: 'STD_LOGIC'}
+      ],
+      isFallback: true
+    };
+  }
+  return entities;
+}
+
+function parseEntity(code){
+  var archMatch = code.match(/architecture\s+\w+\s+of\s+(\w+)\s+is/i);
+  var targetEntity = archMatch ? archMatch[1].toLowerCase() : null;
+  
+  var entities = parseEntities(code);
+  if(targetEntity && entities[targetEntity]) {
+    return entities[targetEntity];
+  }
+  var keys = Object.keys(entities);
+  return keys.length ? entities[keys[0]] : null;
+}
+
+function parseArchBody(code){
+  var result={type:'unknown',assignments:[],processes:[],components:[],signals:[],instances:[]};
+  var archMatch = code.match(/architecture\s+(\w+)\s+of\s+(\w+)\s+is([\s\S]*?)begin([\s\S]*?)end\s+\1\s*;/i);
+  if(!archMatch) {
+    archMatch = code.match(/architecture\s+(\w+)\s+of\s+(\w+)\s+is([\s\S]*?)begin([\s\S]*?)end\s+\w+\s*;/i);
+  }
+  if(!archMatch) return result;
+  
+  result.archName = archMatch[1];
+  result.entityName = archMatch[2];
+  var decl = archMatch[3];
+  var body = archMatch[4];
+  
+  // 1. component の抽出
+  var compRegex = /component\s+(\w+)\s+is\s+Port\s*\(([\s\S]*?)\)\s*;\s*end\s+component\s*;/gi;
+  var match;
+  while ((match = compRegex.exec(decl)) !== null) {
+    var compName = match[1];
+    var compPorts = [];
+    match[2].split(';').forEach(function(s){
+      s = s.trim(); if(!s) return;
+      var pm = s.match(/(\w+)\s*:\s*(in|out|inout)\s+(\w+)/i);
+      if(pm) compPorts.push({name:pm[1], dir:pm[2].toLowerCase(), type:pm[3]});
+    });
+    result.components.push({name: compName, ports: compPorts});
+  }
+  
+  // 2. signal の抽出
+  var sigRegex = /signal\s+([\w\s,]+)\s*:\s*([\w_()]+)\s*;/gi;
+  while ((match = sigRegex.exec(decl)) !== null) {
+    var sigNames = match[1].split(',').map(function(s){return s.trim();});
+    var sigType = match[2].trim();
+    sigNames.forEach(function(name){
+      if(name) result.signals.push({name: name, type: sigType});
+    });
+  }
+  
+  // 3. component instance の抽出
+  var instRegex = /(\w+)\s*:\s*(\w+)\s+port\s+map\s*\(([\s\S]*?)\)\s*;/gi;
+  while ((match = instRegex.exec(body)) !== null) {
+    var instLabel = match[1];
+    var compName = match[2];
+    var mapStr = match[3];
+    var portMap = {};
+    mapStr.split(',').forEach(function(s){
+      s = s.trim(); if(!s) return;
+      var pm = s.match(/(\w+)\s*=>\s*(\w+)/i);
+      if(pm) portMap[pm[1].toLowerCase()] = pm[2].toLowerCase();
+    });
+    result.instances.push({label: instLabel, component: compName, portMap: portMap});
+  }
+  
+  if(result.instances.length > 0) {
+    result.type = 'structural';
+  }
+  
+  // 4. assignments の抽出
+  var lines = body.split('\n');
+  lines.forEach(function(line){
+    line = line.trim();
+    if(!line || line.startsWith('--') || line.toLowerCase().indexOf('port map') >= 0 || line.indexOf('=>') >= 0) return;
+    var concM = line.match(/(\w+)\s*<=\s*([^;]+);/i);
+    if(concM) {
+      if(result.type === 'unknown') result.type = 'combinational';
+      result.assignments.push({target: concM[1], expr: concM[2].trim()});
+    }
+  });
+  
+  var procM=body.match(/process\s*\(([^)]*)\)[\s\S]*?begin([\s\S]*?)end\s+process/i);
+  if(procM){
+    result.type='process';
+    var pbody=procM[2];
+    var ifM=pbody.match(/if\s*\(?\s*(\w+)\s*=\s*'([01])'\s*\)?\s*then([\s\S]*?)else([\s\S]*?)end\s+if/i);
+    if(ifM){
+      result.type='mux';
+      var thenA=ifM[3].match(/(\w+)\s*<=\s*(\w+)/i);
+      var elseA=ifM[4].match(/(\w+)\s*<=\s*(\w+)/i);
+      if(thenA&&elseA)result.mux={sel:ifM[1],selVal:ifM[2],output:thenA[1],in0:thenA[2],in1:elseA[2]};
+    }
+  }
+  return result;
+}
+
+function parseExpr(s){
+  s=s.trim();var tokens=[],i=0;
+  while(i<s.length){
+    if(s[i]==' '||s[i]=='\t'){i++;continue;}
+    if(s[i]=='('){tokens.push({t:'(',v:'('});i++;continue;}
+    if(s[i]==')'){tokens.push({t:')',v:')'});i++;continue;}
+    if(s[i]=="'"){tokens.push({t:'lit',v:s[i+1]=='1'?1:0});i+=3;continue;}
+    var w='';while(i<s.length&&/[a-zA-Z0-9_]/.test(s[i]))w+=s[i++];
+    if(w)tokens.push({t:'word',v:w.toLowerCase()});
+  }
+  var pos=0;
+  function peek(){return pos<tokens.length?tokens[pos]:null;}
+  function next(){return tokens[pos++];}
+  function pOr(){var l=pXor();while(peek()&&peek().v==='or'){next();l={type:'op',op:'or',children:[l,pXor()]};}return l;}
+  function pXor(){var l=pAnd();while(peek()&&peek().v==='xor'){next();l={type:'op',op:'xor',children:[l,pAnd()]};}return l;}
+  function pAnd(){var l=pNot();while(peek()&&peek().v==='and'){next();l={type:'op',op:'and',children:[l,pNot()]};}return l;}
+  function pNot(){if(peek()&&peek().v==='not'){next();return{type:'op',op:'not',children:[pAtom()]};}return pAtom();}
+  function pAtom(){var tk=peek();if(!tk)return{type:'sig',name:'?'};if(tk.t==='('){next();var e=pOr();next();return e;}if(tk.t==='lit'){next();return{type:'lit',val:tk.v};}next();return{type:'sig',name:tk.v};}
+  return pOr();
+}
+
+function evalAST(ast,vals){
+  if(ast.type==='sig')return vals[ast.name]||0;
+  if(ast.type==='lit')return ast.val;
+  if(ast.op==='not')return evalAST(ast.children[0],vals)?0:1;
+  if(ast.op==='and')return ast.children.every(function(c){return evalAST(c,vals)})?1:0;
+  if(ast.op==='or')return ast.children.some(function(c){return evalAST(c,vals)})?1:0;
+  if(ast.op==='xor')return (evalAST(ast.children[0],vals) ^ evalAST(ast.children[1],vals))?1:0;
+  return 0;
+}
+
+function parseTB(code){
+  var stim=[],time=0,cur={};
+  var procM=code.match(/process\s*\n?\s*begin([\s\S]*?)wait\s*;/i);
+  if(!procM)procM=code.match(/process\s*\n?\s*begin([\s\S]*?)end\s+process/i);
+  if(!procM)return{events:[],totalTime:0};
+  procM[1].split('\n').forEach(function(ln){
+    ln=ln.trim();if(!ln||ln.startsWith('--'))return;
+    var assigns=ln.match(/(\w+)\s*<=\s*'([01])'/gi);
+    if(assigns)assigns.forEach(function(a){var m2=a.match(/(\w+)\s*<=\s*'([01])'/i);if(m2)cur[m2[1].toLowerCase()]=parseInt(m2[2]);});
+    var wm=ln.match(/wait\s+for\s+(\d+)\s*ns/i);
+    if(wm){stim.push({time:time,vals:JSON.parse(JSON.stringify(cur))});time+=parseInt(wm[1]);}
+  });
+  return{events:stim,totalTime:time};
+}
+
+
+// ===== CIRCUIT =====
+function roundRect(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.arcTo(x+w,y,x+w,y+r,r);ctx.lineTo(x+w,y+h-r);ctx.arcTo(x+w,y+h,x+w-r,y+h,r);ctx.lineTo(x+r,y+h);ctx.arcTo(x,y+h,x,y+h-r,r);ctx.lineTo(x,y+r);ctx.arcTo(x,y,x+r,y,r);ctx.closePath();}
+function drawPentPort(ctx,x,y,name,isOut){
+  var pw=30,ph=20,ap=10;
+  ctx.beginPath();
+  ctx.moveTo(x,y-ph/2);ctx.lineTo(x+pw-ap,y-ph/2);ctx.lineTo(x+pw,y);
+  ctx.lineTo(x+pw-ap,y+ph/2);ctx.lineTo(x,y+ph/2);ctx.closePath();
+  ctx.fillStyle='#ffffff';ctx.strokeStyle='#000000';ctx.lineWidth=1;
+  ctx.fill();ctx.stroke();
+  ctx.fillStyle='#000000';ctx.font='12px sans-serif';
+  if(isOut){
+    ctx.textAlign='left';
+    ctx.fillText(name,x+pw+8,y+4);
+  }else{
+    ctx.textAlign='right';
+    ctx.fillText(name,x-8,y+4);
+  }
+}
+function drawCircuit(canvas,entity,arch){
+  if(!entity)return;
+  var el=canvas.parentElement;var W2=el.offsetWidth;var H2=el.offsetHeight;
+  canvas.width=W2;canvas.height=H2;canvas.style.width=W2+'px';canvas.style.height=H2+'px';
+  var ctx=canvas.getContext('2d'),W=canvas.width,H=canvas.height;
+  ctx.fillStyle='#ffffff';ctx.fillRect(0,0,W,H);
+  var ins=entity.ports.filter(function(p){return p.dir==='in'});
+  var outs=entity.ports.filter(function(p){return p.dir==='out'});
+  var wc='#00cc00',gc='#000000',tc='#000000',pb='#fafac0';
+  if(arch.type==='mux'&&arch.mux){
+    var m=arch.mux;
+    // Layout constants
+    var portX=W*0.06, muxL=W*0.38, muxR=muxL+110, muxCY=H*0.38;
+    var muxHalfIn=70, muxHalfOut=30;
+    var aY=muxCY-muxHalfIn*0.6, bY=muxCY+muxHalfIn*0.6;
+    var sY=H*0.82;
+    var bufL=muxR+50, bufR=bufL+40, outPortX=bufR+30;
+    var outY=muxCY;
+
+    // --- Draw MUX trapezoid ---
+    ctx.beginPath();
+    ctx.moveTo(muxL, muxCY-muxHalfIn);
+    ctx.lineTo(muxR, muxCY-muxHalfOut);
+    ctx.lineTo(muxR, muxCY+muxHalfOut);
+    ctx.lineTo(muxL, muxCY+muxHalfIn);
+    ctx.closePath();
+    ctx.fillStyle='#fafac0';ctx.strokeStyle='#000000';ctx.lineWidth=1;
+    ctx.fill();ctx.stroke();
+    // MUX label
+    ctx.fillStyle='#000000';ctx.font='13px sans-serif';ctx.textAlign='center';
+    ctx.fillText('MUX',muxL+(muxR-muxL)/2,muxCY+5);
+    // Selection labels (0/1 on inputs)
+    ctx.fillStyle='#000000';ctx.font='11px sans-serif';ctx.textAlign='left';
+    var lbl0=m.selVal==='0'?'0':'1', lbl1=m.selVal==='0'?'1':'0';
+    ctx.fillText(lbl0, muxL+6, aY+4);
+    ctx.fillText(lbl1, muxL+6, bY+4);
+
+    // --- Draw input ports (pentagon) ---
+    // A port (top)
+    var in0Name = m.in0.toUpperCase();
+    drawPentPort(ctx, portX, aY, in0Name, false);
+    // B port (middle)
+    var in1Name = m.in1.toUpperCase();
+    drawPentPort(ctx, portX, bY, in1Name, false);
+    // S port (bottom)
+    var selName = m.sel.toUpperCase();
+    drawPentPort(ctx, portX, sY, selName, false);
+
+    // --- Draw wires ---
+    ctx.strokeStyle=wc;ctx.lineWidth=2;ctx.setLineDash([]);
+    // A -> MUX top input
+    var aInputY = muxCY - muxHalfIn*0.6;
+    ctx.beginPath();ctx.moveTo(portX+55, aY);ctx.lineTo(muxL, aInputY);ctx.stroke();
+    // B -> MUX bottom input
+    var bInputY = muxCY + muxHalfIn*0.6;
+    ctx.beginPath();ctx.moveTo(portX+55, bY);ctx.lineTo(muxL, bInputY);ctx.stroke();
+    // S -> MUX selection (bottom center)
+    var selConnX = muxL + (muxR-muxL)/2;
+    var selConnY = muxCY + muxHalfIn;
+    ctx.strokeStyle='#4ec9b0';ctx.lineWidth=2;
+    ctx.beginPath();
+    ctx.moveTo(portX+55, sY);
+    ctx.lineTo(selConnX, sY);
+    ctx.lineTo(selConnX, selConnY);
+    ctx.stroke();
+    // Small "S" label near selection input
+    ctx.fillStyle='#8af';ctx.font='10px Consolas';ctx.textAlign='center';
+    ctx.fillText('SEL', selConnX, selConnY+14);
+
+    // --- MUX output -> Y port (direct wire) ---
+    var outPortX2 = muxR + 80;
+    ctx.strokeStyle=wc;ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(muxR, outY);ctx.lineTo(outPortX2, outY);ctx.stroke();
+
+    // --- Draw output port (pentagon) ---
+    outs.forEach(function(p){
+      drawPentPort(ctx, outPortX2, outY, p.name.toUpperCase(), true);
+    });
+
+  }else if(arch.type==='structural'){
+    drawStructuralCircuit(ctx,W,H,entity,arch,wc,gc,tc,pb);
+  }else if(arch.type==='combinational'&&arch.assignments.length>0){
+    drawExprCircuit(ctx,W,H,arch.assignments,ins,outs,wc,gc,tc,pb);
+  }else{
+    ctx.fillStyle='#555';ctx.font='14px sans-serif';ctx.textAlign='center';
+    ctx.fillText('対応していない回路パターンです',W/2,H/2);
+  }
+}
+
+function drawStructuralCircuit(ctx, W, H, entity, arch, wc, gc, tc, pb) {
+  // 背景クリア (Vivadoスタイルで白背景)
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+  
+  var ins = entity.ports.filter(function(p){return p.dir==='in'});
+  var outs = entity.ports.filter(function(p){return p.dir==='out'});
+  
+  var HA1_x = W * 0.22;
+  var HA1_w = W * 0.22;
+  var HA1_y = H * 0.20;
+  var HA1_h = H * 0.32;
+  
+  var HA2_x = W * 0.54;
+  var HA2_w = W * 0.22;
+  var HA2_y = H * 0.44;
+  var HA2_h = H * 0.32;
+  
+  var OR_x = W * 0.84;
+  var OR_y = H * 0.345; // ORゲートの中心Y座標
+  var OR_w = 50;        // ゲートサイズを50x30に完全統一
+  var OR_h = 30;
+
+  // ハーフアダーのピンY座標を計算するヘルパー
+  // A-B間隔=24px, AND-XOR間隔=bh*0.47 で十分な余裕を確保
+  function getHaPins(by, bh) {
+    var yC = by + bh * 0.28;
+    var yS = by + bh * 0.75;
+    return {
+      A: yC - 12,
+      B: yC + 12,
+      C: yC,
+      S: yS
+    };
+  }
+  
+  var ha1_pins = getHaPins(HA1_y, HA1_h);
+  var ha2_pins = getHaPins(HA2_y, HA2_h);
+
+  // 各位置の定義 (ハーフアダーのピン位置と1pxの狂いもなく完全同期)
+  var A_y = ha1_pins.A;
+  var B_y = ha1_pins.B;
+  var Ci_y = H * 0.62;
+  
+  // 出力ポートのY座標 (ゲート出力と完全ストレートにする)
+  var outCo_y = OR_y;
+  var outS_y = ha2_pins.S;
+  
+  // 1. 最上位入力ポートの描画
+  var portX = W * 0.05;
+  drawPentPort(ctx, portX, A_y, 'A', false);
+  drawPentPort(ctx, portX, B_y, 'B', false);
+  drawPentPort(ctx, portX, Ci_y, 'Ci', false);
+  
+  // 2. 最上位出力ポートの描画
+  var outPortX = W * 0.93;
+  drawPentPort(ctx, outPortX, outCo_y, 'Co', true);
+  drawPentPort(ctx, outPortX, outS_y, 'S', true);
+  
+  // Helper: 角丸長方形を描画
+  function drawRoundedRect(ctx, x, y, w, h, r, fillColor, strokeColor, strokeWidth) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.arcTo(x + w, y, x + w, y + r, r);
+    ctx.lineTo(x + w, y + h - r, r);
+    ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+    ctx.lineTo(x + r, y + h);
+    ctx.arcTo(x, y + h, x, y + h - r, r);
+    ctx.lineTo(x, y + r); // 正しい左下の直線描画パス
+    ctx.arcTo(x, y, x + r, y, r);
+    ctx.closePath();
+    ctx.fillStyle = fillColor;
+    ctx.fill();
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = strokeWidth;
+    ctx.stroke();
+  }
+  
+  // Helper: ANDゲートを描画
+  function drawAndGate(ctx, gx, gy, gw, gh, label) {
+    ctx.fillStyle = pb;
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy - gh/2);
+    ctx.lineTo(gx + gw - gh/2, gy - gh/2); 
+    ctx.arc(gx + gw - gh/2, gy, gh/2, -Math.PI/2, Math.PI/2);
+    ctx.lineTo(gx, gy + gh/2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    
+    // ラベル (図形の中には文字を書かず、上部と下部に配置)
+    ctx.fillStyle = '#000000';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, gx + gw/2, gy - gh/2 - 4);       // 上にインスタンス名 (例: C_i)
+    ctx.fillText('RTL_AND', gx + gw/2, gy + gh/2 + 11);  // 下にゲートタイプ名
+    
+    // ピンラベル (ワイヤ接続位置に合わせて配置、被りを100%防ぐ)
+    ctx.font = '9px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('I0', gx - 4, gy - gh*0.4 - 3);
+    ctx.fillText('I1', gx - 4, gy + gh*0.4 - 3);
+    ctx.textAlign = 'left';
+    ctx.fillText('O', gx + gw + 4, gy - 3);
+  }
+  
+  // Helper: XORゲートを描画
+  function drawXorGate(ctx, gx, gy, gw, gh, label) {
+    ctx.fillStyle = pb;
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(gx + 5, gy - gh/2);
+    ctx.quadraticCurveTo(gx + 5 + gw*0.6, gy - gh/2, gx + gw, gy);
+    ctx.quadraticCurveTo(gx + 5 + gw*0.6, gy + gh/2, gx + 5, gy + gh/2);
+    ctx.quadraticCurveTo(gx + 5 + gw*0.25, gy, gx + 5, gy - gh/2);
+    ctx.fill();
+    ctx.stroke();
+    
+    // 二重線
+    ctx.beginPath();
+    ctx.moveTo(gx, gy - gh/2);
+    ctx.quadraticCurveTo(gx + gw*0.25, gy, gx, gy + gh/2);
+    ctx.stroke();
+    
+    // ラベル (図形の中には文字を書かず、上部と下部に配置)
+    ctx.fillStyle = '#000000';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, gx + gw/2, gy - gh/2 - 4);       // 上にインスタンス名 (例: S_i)
+    ctx.fillText('RTL_XOR', gx + gw/2, gy + gh/2 + 11);  // 下にゲートタイプ名
+    
+    // ピンラベル (ワイヤ接続位置に合わせて配置、被りを100%防ぐ)
+    ctx.font = '9px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('I0', gx + 1, gy - gh*0.4 - 3);
+    ctx.fillText('I1', gx + 1, gy + gh*0.4 - 3);
+    ctx.textAlign = 'left';
+    ctx.fillText('O', gx + gw + 4, gy - 3);
+  }
+  
+  // Helper: ORゲートを描画
+  function drawOrGate(ctx, gx, gy, gw, gh, label) {
+    ctx.fillStyle = pb;
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy - gh/2);
+    ctx.quadraticCurveTo(gx + gw*0.6, gy - gh/2, gx + gw, gy);
+    ctx.quadraticCurveTo(gx + gw*0.6, gy + gh/2, gx, gy + gh/2);
+    ctx.quadraticCurveTo(gx + gw*0.25, gy, gx, gy - gh/2);
+    ctx.fill();
+    ctx.stroke();
+    
+    // ラベル (図形の中には文字を書かず、上部と下部に配置)
+    ctx.fillStyle = '#000000';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, gx + gw/2, gy - gh/2 - 4);      // 上にインスタンス名 (例: Co_i)
+    ctx.fillText('RTL_OR', gx + gw/2, gy + gh/2 + 11);  // 下にゲートタイプ名
+    
+    // ピンラベル (ゲートの外側、かつ配線の少し上に配置して被りを100%防ぐ)
+    ctx.font = '9px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('I0', gx - 2, gy - gh/2 - 3);
+    ctx.fillText('I1', gx - 2, gy + gh/2 - 3);
+    ctx.textAlign = 'left';
+    ctx.fillText('O', gx + gw + 4, gy - 3);
+  }
+  
+  // Helper: サブモジュールブロックの描画
+  function drawHalfAdderBlock(ctx, bx, by, bw, bh, label) {
+    var collapsed = haCollapsed[label];
+    
+    // 枠
+    drawRoundedRect(ctx, bx, by, bw, bh, 8, '#ffffff', '#aaaaaa', 1.5);
+    
+    // 展開ボタンアイコン (マイナスまたはプラス)
+    ctx.fillStyle = '#4b70a0';
+    drawRoundedRect(ctx, bx + 8, by + 8, 12, 12, 2, '#4b70a0', '#4b70a0', 1);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(bx + 11, by + 14);
+    ctx.lineTo(bx + 17, by + 14);
+    if(collapsed) {
+      ctx.moveTo(bx + 14, by + 11);
+      ctx.lineTo(bx + 14, by + 17);
+    }
+    ctx.stroke();
+    
+    // インスタンスラベル (枠の外側・上部へ配置)
+    ctx.fillStyle = '#000000';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, bx + bw/2, by - 6);
+    
+    // コンポーネントラベル (枠の外側・下部へ配置)
+    ctx.fillStyle = '#888888';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillText('HALFADDER_KOUZOU', bx + bw/2, by + bh + 14);
+    
+    // Y座標の定義 (外部配線と1px of 狂いもなく完全同期する絶対座標)
+    var pins = getHaPins(by, bh);
+    var yA = pins.A;      // Aピン高さ
+    var yB = pins.B;      // Bピン高さ
+    var yC = pins.C;      // Cピン高さ
+    var yS = pins.S;      // Sピン高さ
+    
+    // 外部ピンラベルの描画 (枠線のすぐ外側、かつ配線の上に配置して被りを100%防ぐ)
+    ctx.fillStyle = '#000000';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('A', bx - 6, yA - 3);      // 線の3px上に配置
+    ctx.fillText('B', bx - 6, yB - 3);      // 線の3px上に配置
+    ctx.textAlign = 'left';
+    ctx.fillText('C', bx + bw + 6, yC - 3); // 線の3px上に配置
+    ctx.fillText('S', bx + bw + 6, yS - 3); // 線の3px上に配置
+    
+    if(collapsed) {
+      // 折りたたみ時の仮表示
+      ctx.fillStyle = '#888888';
+      ctx.font = 'italic 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('(Collapsed)', bx + bw/2, by + bh/2 + 4);
+    } else {
+      // 内部ゲートの描画 (ゲートサイズを50x30に完全統一)
+      var gw = 50;
+      var gh = 30;
+      var gateX = bx + bw * 0.4;
+      
+      drawAndGate(ctx, gateX, yC, gw, gh, 'C_i');
+      drawXorGate(ctx, gateX, yS, gw, gh, 'S_i');
+      
+      // XOR入力のY座標 (ANDと同じ±12pxオフセットで内側に配置)
+      var xor_i0_y = yS - 12;
+      var xor_i1_y = yS + 12;
+      
+      // 内部配線 (A, BからANDゲートへは完全水平ストレート、XORへは分岐下り配線)
+      ctx.strokeStyle = '#888888';
+      ctx.lineWidth = 1;
+      
+      // A -> AND_I0 (水平一直線、ゲート左端ぴったりまで)
+      ctx.beginPath();
+      ctx.moveTo(bx, yA);
+      ctx.lineTo(gateX, yA);
+      ctx.stroke();
+      
+      // B -> AND_I1 (水平一直線、ゲート左端ぴったりまで)
+      ctx.beginPath();
+      ctx.moveTo(bx, yB);
+      ctx.lineTo(gateX, yB);
+      ctx.stroke();
+      
+      // Aからの分岐 -> XOR_I0 (垂直に下りてXORゲート左端ぴったりまで)
+      ctx.beginPath();
+      ctx.moveTo(bx + 18, yA);
+      ctx.lineTo(bx + 18, xor_i0_y);
+      ctx.lineTo(gateX + 5, xor_i0_y);
+      ctx.stroke();
+      
+      // Bからの分岐 -> XOR_I1 (垂直に下りてXORゲート左端ぴったりまで)
+      ctx.beginPath();
+      ctx.moveTo(bx + 28, yB);
+      ctx.lineTo(bx + 28, xor_i1_y);
+      ctx.lineTo(gateX + 5, xor_i1_y);
+      ctx.stroke();
+      
+      // 分岐接続点 (Junction Dot) の描画
+      ctx.fillStyle = '#888888';
+      ctx.beginPath(); ctx.arc(bx + 18, yA, 2, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.arc(bx + 28, yB, 2, 0, Math.PI*2); ctx.fill();
+      
+      // AND_O -> C (水平一直線、ゲート右端より2px左側から始めて確実に密着)
+      ctx.beginPath();
+      ctx.moveTo(gateX + gw - 2, yC);
+      ctx.lineTo(bx + bw, yC);
+      ctx.stroke();
+      
+      // XOR_O -> S (水平一直線、ゲート右端より2px左側から始めて確実に密着)
+      ctx.beginPath();
+      ctx.moveTo(gateX + gw - 2, yS);
+      ctx.lineTo(bx + bw, yS);
+      ctx.stroke();
+    }
+  }
+  
+  // HA1 と HA2 の描画
+  drawHalfAdderBlock(ctx, HA1_x, HA1_y, HA1_w, HA1_h, 'HA1');
+  drawHalfAdderBlock(ctx, HA2_x, HA2_y, HA2_w, HA2_h, 'HA2');
+  
+  // 3. 最上位 OR ゲート of Co_i の描画
+  drawOrGate(ctx, OR_x, OR_y, OR_w, OR_h, 'Co_i');
+  
+  // 4. 配線 (Vivadoの自動ルーティングを完全に再現した美しいクランク配線)
+  // 全ての配線をゲート枠線の内部へ2px侵入させて確実に密着させます
+  ctx.strokeStyle = wc;
+  ctx.lineWidth = 1.5;
+  
+  // --- A 入力配線 (完璧な水平ストレート) ---
+  ctx.beginPath();
+  ctx.moveTo(portX + 30, A_y);
+  ctx.lineTo(HA1_x, ha1_pins.A);
+  ctx.stroke();
+  
+  // --- B 入力配線 (完璧な水平ストレート) ---
+  ctx.beginPath();
+  ctx.moveTo(portX + 30, B_y);
+  ctx.lineTo(HA1_x, ha1_pins.B);
+  ctx.stroke();
+  
+  // --- HA1.S -> HA2.A 配線 (中間地点の左寄りで垂直に下り、平行を維持) ---
+  var midX1 = HA1_x + HA1_w + (HA2_x - (HA1_x + HA1_w)) * 0.35; // 垂直線1 (左側)
+  ctx.beginPath();
+  ctx.moveTo(HA1_x + HA1_w, ha1_pins.S);
+  ctx.lineTo(midX1, ha1_pins.S);
+  ctx.lineTo(midX1, ha2_pins.A);
+  ctx.lineTo(HA2_x, ha2_pins.A);
+  ctx.stroke();
+  
+  // --- Ci 入力配線 (HA1の下を抜け、中間地点の右寄りで垂直に上がって接続) ---
+  var midX2 = HA1_x + HA1_w + (HA2_x - (HA1_x + HA1_w)) * 0.65; // 垂直線2 (右側)
+  ctx.beginPath();
+  ctx.moveTo(portX + 30, Ci_y);
+  ctx.lineTo(midX2, Ci_y);
+  ctx.lineTo(midX2, ha2_pins.B);
+  ctx.lineTo(HA2_x, ha2_pins.B);
+  ctx.stroke();
+  
+  // --- HA1.C -> OR.I0 配線 (クランク配線: 水平→垂直→水平で斜め線を排除) ---
+  var or_i0_y = OR_y - OR_h * 0.4;
+  var midX_C1 = HA1_x + HA1_w + (OR_x - (HA1_x + HA1_w)) * 0.5;
+  ctx.beginPath();
+  ctx.moveTo(HA1_x + HA1_w, ha1_pins.C);
+  ctx.lineTo(midX_C1, ha1_pins.C);
+  ctx.lineTo(midX_C1, or_i0_y);
+  ctx.lineTo(OR_x, or_i0_y);
+  ctx.stroke();
+  
+  // --- HA2.C -> OR.I1 配線 (HA2_wのすぐ右で垂直に上がり、ORゲート内部へ2px侵入) ---
+  var or_i1_y = OR_y + OR_h * 0.4;
+  var postHA2_X1 = HA2_x + HA2_w + (OR_x - (HA2_x + HA2_w)) * 0.35; // 垂直線3 (左側)
+  ctx.beginPath();
+  ctx.moveTo(HA2_x + HA2_w, ha2_pins.C);
+  ctx.lineTo(postHA2_X1, ha2_pins.C);
+  ctx.lineTo(postHA2_X1, or_i1_y);
+  ctx.lineTo(OR_x + 2, or_i1_y);
+  ctx.stroke();
+  
+  // --- HA2.S -> S ポート配線 (完璧な水平ストレート) ---
+  ctx.beginPath();
+  ctx.moveTo(HA2_x + HA2_w, ha2_pins.S);
+  ctx.lineTo(outPortX, outS_y);
+  ctx.stroke();
+  
+  // --- OR.O -> Co ポート配線 (完璧な水平ストレート、ORゲート内部2pxから開始) ---
+  ctx.beginPath();
+  ctx.moveTo(OR_x + OR_w - 2, OR_y);
+  ctx.lineTo(outPortX, outCo_y);
+  ctx.stroke();
+}
+
+function drawExprCircuit(ctx,W,H,assignments,ins,outs,wc,gc,tc,pb){
+  var gates=[],gid=0;
+  var rootNodes=[];
+
+  function collect(node,depth,targetOut){
+    if(node.type==='sig'||node.type==='lit')return node;
+    node.children.map(function(c){return collect(c,depth+1,targetOut)});
+    node.gateId=gid++;node.depth=depth;node.targetOut=targetOut;gates.push(node);return node;
+  }
+  
+  assignments.forEach(function(asgn){
+    var ast=parseExpr(asgn.expr);
+    rootNodes.push({ast: collect(ast,0,asgn.target), target: asgn.target});
+  });
+
+  var maxD=0;gates.forEach(function(g){if(g.depth>maxD)maxD=g.depth});
+
+  // ===== Vivado-style layout =====
+  var portW=30;
+  var inPortX=W*0.02;
+  var outPortX=W*0.90;
+  var PIN_GAP=22; // vertical gap between I0,I1 pins on a gate
+  var GATE_VGAP=80; // vertical gap between gates in same assignment
+
+  // Bus channel areas (generous spacing per signal)
+  var inBusSpace=Math.max(ins.length*25+20, 40);
+  var outBusSpace=Math.max(outs.length*25+20, 40);
+
+  var gateAreaL=inPortX+portW+10+inBusSpace;
+  var gateAreaR=outPortX-10-outBusSpace;
+  var gateAreaW=gateAreaR-gateAreaL;
+  var colW=gateAreaW/Math.max(maxD+1,1);
+
+  var inPorts={};
+  var outPorts={};
+
+  // Assignment slice center Ys (generous spacing)
+  var totalH=Math.min(H-60, assignments.length*160);
+  var sliceStartY=(H-totalH)/2;
+  var sliceCenterYs=[];
+  assignments.forEach(function(asgn, idx){
+    sliceCenterYs[idx]=sliceStartY+totalH*(idx+0.5)/Math.max(assignments.length,1);
+  });
+
+  // Pre-calculate all gate Y positions
+  var preGateYs=[];
+  assignments.forEach(function(asgn, asgnIdx){
+    var asgnGates=gates.filter(function(g){return g.targetOut===asgn.target});
+    var sliceCY=sliceCenterYs[asgnIdx];
+    asgnGates.forEach(function(g,i){
+      var gy=sliceCY;
+      if(asgnGates.length>1) gy=sliceCY-(asgnGates.length-1)*GATE_VGAP/2+i*GATE_VGAP;
+      preGateYs.push(gy);
+    });
+  });
+  var minGY=preGateYs.length?Math.min.apply(null,preGateYs):H*0.3;
+  var maxGY=preGateYs.length?Math.max.apply(null,preGateYs):H*0.7;
+  var inSpread=Math.max(maxGY-minGY+60, ins.length*60);
+  var inCenterY=(minGY+maxGY)/2;
+
+  // Draw input ports
+  ins.forEach(function(p,i){
+    var py;
+    if(ins.length===1) py=inCenterY;
+    else py=inCenterY-inSpread/2+i*inSpread/(ins.length-1);
+    inPorts[p.name.toLowerCase()]={x:inPortX+portW, y:py};
+    drawPentPort(ctx, inPortX, py, p.name, false);
+  });
+
+  // Draw output ports (aligned with assignment slices)
+  outs.forEach(function(p,i){
+    var asgnIdx=assignments.findIndex(function(a){return a.target.toLowerCase()===p.name.toLowerCase()});
+    var py=H/2;
+    if(asgnIdx>=0) py=sliceCenterYs[asgnIdx];
+    outPorts[p.name.toLowerCase()]={x:outPortX, y:py};
+    drawPentPort(ctx, outPortX, py, p.name.toUpperCase(), true);
+  });
+
+  // Input bus channels (each signal on distinct track, 25px apart)
+  var inBusStartX=inPortX+portW+12;
+  var inBusStep=inBusSpace/(ins.length+1);
+  var inBusChannels={};
+  ins.forEach(function(p,i){
+    inBusChannels[p.name.toLowerCase()]=inBusStartX+(i+1)*inBusStep;
+  });
+
+  // Output bus channels (each output on distinct track)
+  var outBusStartX=gateAreaR+12;
+  var outBusStep=outBusSpace/(outs.length+1);
+
+  // ===== Draw gates =====
+  assignments.forEach(function(asgn, asgnIdx){
+    var sliceCenterY=sliceCenterYs[asgnIdx];
+    var asgnGates=gates.filter(function(g){return g.targetOut===asgn.target});
+
+    asgnGates.forEach(function(g,i){
+      var gx=gateAreaL+(maxD-g.depth+0.5)*colW-35;
+      var gy=sliceCenterY;
+      if(asgnGates.length>1) gy=sliceCenterY-(asgnGates.length-1)*GATE_VGAP/2+i*GATE_VGAP;
+      g.px=gx; g.py=gy;
+      var gw=70, gh=Math.max(36, g.children.length*PIN_GAP+10);
+
+      ctx.fillStyle='#fafac0'; ctx.strokeStyle='#000000'; ctx.lineWidth=1;
+
+      if(g.op==='and'){
+        ctx.beginPath();
+        ctx.moveTo(gx, gy-gh/2);
+        ctx.lineTo(gx+gw*0.5, gy-gh/2);
+        ctx.arc(gx+gw*0.5, gy, gh/2, -Math.PI/2, Math.PI/2);
+        ctx.lineTo(gx, gy+gh/2);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        g.outX=gx+gw*0.5+gh/2; g.outY=gy; g.inX=gx;
+      }else if(g.op==='or'){
+        ctx.beginPath();
+        ctx.moveTo(gx, gy-gh/2);
+        ctx.quadraticCurveTo(gx+gw*0.6, gy-gh/2, gx+gw, gy);
+        ctx.quadraticCurveTo(gx+gw*0.6, gy+gh/2, gx, gy+gh/2);
+        ctx.quadraticCurveTo(gx+gw*0.25, gy, gx, gy-gh/2);
+        ctx.fill(); ctx.stroke();
+        g.outX=gx+gw; g.outY=gy; g.inX=gx+5;
+      }else if(g.op==='xor'){
+        ctx.beginPath();
+        ctx.moveTo(gx+5, gy-gh/2);
+        ctx.quadraticCurveTo(gx+5+gw*0.6, gy-gh/2, gx+gw, gy);
+        ctx.quadraticCurveTo(gx+5+gw*0.6, gy+gh/2, gx+5, gy+gh/2);
+        ctx.quadraticCurveTo(gx+5+gw*0.25, gy, gx+5, gy-gh/2);
+        ctx.fill(); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(gx, gy-gh/2);
+        ctx.quadraticCurveTo(gx+gw*0.25, gy, gx, gy+gh/2);
+        ctx.stroke();
+        g.outX=gx+gw; g.outY=gy; g.inX=gx+9;
+      }else if(g.op==='not'){
+        ctx.beginPath();
+        ctx.moveTo(gx, gy-gh/2);
+        ctx.lineTo(gx+gw-8, gy);
+        ctx.lineTo(gx, gy+gh/2);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(gx+gw-4, gy, 4, 0, Math.PI*2);
+        ctx.fillStyle='#fafac0'; ctx.fill();
+        ctx.strokeStyle='#000000'; ctx.stroke();
+        g.outX=gx+gw; g.outY=gy; g.inX=gx;
+      }else{
+        roundRect(ctx,gx,gy-gh/2,gw,gh,4); ctx.fill(); ctx.stroke();
+        g.outX=gx+gw; g.outY=gy; g.inX=gx;
+      }
+
+      // Gate labels
+      ctx.fillStyle='#000000'; ctx.font='10px sans-serif'; ctx.textAlign='center';
+      var uName=(g.targetOut||'U')+'_'+g.gateId;
+      ctx.fillText(uName, gx+gw/2, gy-gh/2-4);
+      ctx.fillText('RTL_'+g.op.toUpperCase(), gx+gw/2, gy+gh/2+12);
+      ctx.textAlign='left';
+      ctx.fillText('O', g.outX+4, gy+4);
+    });
+  });
+
+  // ===== Vivado-style wiring with gate avoidance =====
+
+  // Helper: get bounding box of a gate
+  function gateBBox(g){
+    var gh=Math.max(36, g.children.length*PIN_GAP+10);
+    return {l:g.px-2, r:(g.outX||g.px+70)+2, t:g.py-gh/2-2, b:g.py+gh/2+2};
+  }
+
+  // Helper: draw horizontal wire from (x1,y) to (x2,y) avoiding gate bodies
+  function drawHWire(ctx, x1, y, x2, skipGate){
+    var left=Math.min(x1,x2), right=Math.max(x1,x2);
+    // Find blocking gates
+    var blockers=[];
+    gates.forEach(function(g){
+      if(g===skipGate) return;
+      var bb=gateBBox(g);
+      if(y>bb.t && y<bb.b && bb.l<right && bb.r>left){
+        blockers.push(bb);
+      }
+    });
+    if(blockers.length===0){
+      ctx.lineTo(x2, y);
+      return;
+    }
+    // Sort blockers left to right
+    blockers.sort(function(a,b){return a.l-b.l});
+    var cx=x1;
+    blockers.forEach(function(bb){
+      // Decide above or below (whichever is shorter from current y)
+      var above=y-bb.t, below=bb.b-y;
+      var bypassY=(above<below)? bb.t-4 : bb.b+4;
+      ctx.lineTo(bb.l-4, y);
+      ctx.lineTo(bb.l-4, bypassY);
+      ctx.lineTo(bb.r+4, bypassY);
+      ctx.lineTo(bb.r+4, y);
+      cx=bb.r+4;
+    });
+    ctx.lineTo(x2, y);
+  }
+
+  // 1. Collect all input-signal-to-gate connections
+  var inputConns={};
+  gates.forEach(function(g){
+    g.children.forEach(function(c,ci){
+      if(c.type==='sig' && inPorts[c.name]){
+        if(!inputConns[c.name]) inputConns[c.name]=[];
+        var iy=g.py-((g.children.length-1)*PIN_GAP)/2+ci*PIN_GAP;
+        inputConns[c.name].push({gate:g, ci:ci, iy:iy});
+      }
+    });
+  });
+
+  // 2. Draw input bus trunk lines
+  Object.keys(inputConns).forEach(function(sigName){
+    var p=inPorts[sigName];
+    var busX=inBusChannels[sigName];
+    var conns=inputConns[sigName];
+
+    var allYs=conns.map(function(c){return c.iy});
+    allYs.push(p.y);
+    var minY=Math.min.apply(null,allYs);
+    var maxY=Math.max.apply(null,allYs);
+
+    ctx.strokeStyle='#00cc00'; ctx.lineWidth=1;
+
+    // Horizontal: port to bus channel
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(busX, p.y);
+    ctx.stroke();
+
+    // Vertical trunk
+    if(minY!==maxY){
+      ctx.beginPath();
+      ctx.moveTo(busX, minY);
+      ctx.lineTo(busX, maxY);
+      ctx.stroke();
+    }
+
+    // Horizontal branches to each gate input (with gate avoidance)
+    conns.forEach(function(conn){
+      ctx.strokeStyle='#00cc00'; ctx.lineWidth=1;
+      ctx.beginPath();
+      ctx.moveTo(busX, conn.iy);
+      drawHWire(ctx, busX, conn.iy, conn.gate.inX, conn.gate);
+      ctx.stroke();
+
+      // Junction dot at branch point
+      if(conns.length>1){
+        ctx.beginPath();
+        ctx.arc(busX, conn.iy, 2.5, 0, Math.PI*2);
+        ctx.fillStyle='#00cc00'; ctx.fill();
+      }
+
+      // Pin label
+      ctx.fillStyle='#000000'; ctx.font='11px sans-serif'; ctx.textAlign='right';
+      ctx.fillText('I'+conn.ci, conn.gate.inX-4, conn.iy-4);
+    });
+
+    // Junction dot at port
+    if(conns.length>1){
+      ctx.beginPath();
+      ctx.arc(busX, p.y, 2.5, 0, Math.PI*2);
+      ctx.fillStyle='#00cc00'; ctx.fill();
+    }
+  });
+
+  // 3. Gate-to-gate wires (route through midpoint between columns)
+  var interWires=[];
+  gates.forEach(function(g){
+    g.children.forEach(function(c,ci){
+      if(c.gateId!==undefined){
+        var srcGate=gates.find(function(gg){return gg.gateId===c.gateId});
+        if(srcGate){
+          var iy=g.py-((g.children.length-1)*PIN_GAP)/2+ci*PIN_GAP;
+          interWires.push({src:srcGate, dst:g, ci:ci, iy:iy});
+        }
+      }
+    });
+  });
+
+  // Allocate midX per column pair
+  var colPairCounts={};
+  interWires.forEach(function(w){
+    var key=w.src.depth+'>'+w.dst.depth;
+    if(!colPairCounts[key]) colPairCounts[key]=0;
+    w.chIdx=colPairCounts[key]++;
+    var srcColCenterX=gateAreaL+(maxD-w.src.depth+0.5)*colW;
+    var dstColCenterX=gateAreaL+(maxD-w.dst.depth+0.5)*colW;
+    var midRegionCenter=(srcColCenterX+dstColCenterX)/2;
+    var totalWiresInPair=0;
+    interWires.forEach(function(w2){
+      if((w2.src.depth+'>'+w2.dst.depth)===key) totalWiresInPair++;
+    });
+    w.midX=midRegionCenter-(totalWiresInPair-1)*8+w.chIdx*16;
+  });
+
+  // Draw inter-gate wires (with gate avoidance on horizontal segments)
+  interWires.forEach(function(w){
+    ctx.strokeStyle='#00cc00'; ctx.lineWidth=1;
+    ctx.beginPath();
+    ctx.moveTo(w.src.outX, w.src.outY);
+    drawHWire(ctx, w.src.outX, w.src.outY, w.midX, w.src);
+    ctx.lineTo(w.midX, w.iy);
+    drawHWire(ctx, w.midX, w.iy, w.dst.inX, w.dst);
+    ctx.stroke();
+
+    // Pin label
+    ctx.fillStyle='#000000'; ctx.font='11px sans-serif'; ctx.textAlign='right';
+    ctx.fillText('I'+w.ci, w.dst.inX-4, w.iy-4);
+  });
+
+  // 4. Output wires (each on its own channel)
+  rootNodes.forEach(function(rn, rnIdx){
+    var targetP=outPorts[rn.target.toLowerCase()];
+    if(targetP && rn.ast.gateId!==undefined){
+      var root=gates.find(function(g){return g.gateId===rn.ast.gateId});
+      if(root){
+        var busX=outBusStartX+(rnIdx+1)*outBusStep;
+        ctx.strokeStyle='#00cc00'; ctx.lineWidth=1;
+        ctx.beginPath();
+        ctx.moveTo(root.outX, root.outY);
+        drawHWire(ctx, root.outX, root.outY, busX, root);
+        ctx.lineTo(busX, targetP.y);
+        ctx.lineTo(targetP.x, targetP.y);
+        ctx.stroke();
+      }
+    }else if(targetP && rn.ast.type==='sig'){
+      var inP=inPorts[rn.ast.name.toLowerCase()];
+      if(inP){
+        var busX2=inBusChannels[rn.ast.name.toLowerCase()]||((inP.x+targetP.x)/2);
+        ctx.strokeStyle='#00cc00'; ctx.lineWidth=1;
+        ctx.beginPath();
+        ctx.moveTo(inP.x, inP.y);
+        ctx.lineTo(busX2, inP.y);
+        ctx.lineTo(busX2, targetP.y);
+        ctx.lineTo(targetP.x, targetP.y);
+        ctx.stroke();
+      }
+    }
+  });
+}
+
+// ===== WAVEFORM + APP =====
+var simSignals=[],waveData=[],TOTAL_TIME=0,viewStart=0,viewEnd=100,cursorTime=-1,panelW=0,ROW_H=28;
+var wC,wCtx,rC,rCtx,wArea,wPanel;
+var haCollapsed={'HA1':false,'HA2':false};
+var lastEntity=null,lastArch=null;
+window.addEventListener('DOMContentLoaded',function(){
+  wC=document.getElementById('waveCanvas');wCtx=wC.getContext('2d');
+  rC=document.getElementById('rulerCanvas');rCtx=rC.getContext('2d');
+  wArea=document.getElementById('waveArea');wPanel=document.getElementById('wavePanel');
+  wArea.addEventListener('click',function(e){var r=wArea.getBoundingClientRect();cursorTime=Math.max(0,Math.min(TOTAL_TIME,x2t(e.clientX-r.left)));renderWave();});
+  wPanel.addEventListener('wheel',function(e){e.preventDefault();var r=wArea.getBoundingClientRect(),t=x2t(e.clientX-r.left);var f=e.deltaY>0?1.3:0.7,ns=t-(t-viewStart)*f,ne=t+(viewEnd-t)*f;if(ne-ns<5)return;viewStart=Math.max(0,ns);viewEnd=Math.min(TOTAL_TIME,ne);renderWave();},{passive:false});
+  window.addEventListener('resize',function(){if(simSignals.length)resizeWave();});
+  
+  var circuitCanvas=document.getElementById('circuitCanvas');
+  circuitCanvas.addEventListener('click',function(e){
+    var rect=circuitCanvas.getBoundingClientRect();
+    var mouseX=e.clientX-rect.left;
+    var mouseY=e.clientY-rect.top;
+    var W=circuitCanvas.width;
+    var H=circuitCanvas.height;
+    var HA1_x=W*0.22;
+    var HA1_y=H*0.20;
+    var HA2_x=W*0.54;
+    var HA2_y=H*0.44;
+    if(mouseX>=HA1_x && mouseX<=HA1_x+28 && mouseY>=HA1_y && mouseY<=HA1_y+28){
+      haCollapsed['HA1']=!haCollapsed['HA1'];
+      if(lastEntity&&lastArch) drawCircuit(circuitCanvas,lastEntity,lastArch);
+    }else if(mouseX>=HA2_x && mouseX<=HA2_x+28 && mouseY>=HA2_y && mouseY<=HA2_y+28){
+      haCollapsed['HA2']=!haCollapsed['HA2'];
+      if(lastEntity&&lastArch) drawCircuit(circuitCanvas,lastEntity,lastArch);
+    }
+  });
+
+  // Set default code
+  document.getElementById('designCode').value="library IEEE;\nuse IEEE.STD_LOGIC_1164.ALL;\n\nentity MUX_2_1_PROCESS is\n    Port ( S : in STD_LOGIC;\n           A : in STD_LOGIC;\n           B : in STD_LOGIC;\n           Y : out STD_LOGIC);\nend MUX_2_1_PROCESS;\n\narchitecture Behavioral of MUX_2_1_PROCESS is\nbegin\n    process(S, A, B)\n    begin\n        if (S = '0') then\n            Y <= A;\n        else\n            Y <= B;\n        end if;\n    end process;\nend Behavioral;";
+  document.getElementById('tbCode').value="library IEEE;\nuse IEEE.Std_logic_1164.all;\n\nentity MUX_2_1_PROCESS_tb is\nend;\n\narchitecture bench of MUX_2_1_PROCESS_tb is\n    component MUX_2_1_PROCESS\n        Port ( S : in STD_LOGIC;\n               A : in STD_LOGIC;\n               B : in STD_LOGIC;\n               Y : out STD_LOGIC);\n    end component;\n    signal S, A, B, Y: STD_LOGIC;\nbegin\n    uut: MUX_2_1_PROCESS port map (S=>S, A=>A, B=>B, Y=>Y);\n    stimulus: process\n    begin\n        S <= '0'; A <= '0'; B <= '0'; wait for 50 ns;\n        S <= '0'; A <= '0'; B <= '1'; wait for 50 ns;\n        S <= '0'; A <= '1'; B <= '0'; wait for 50 ns;\n        S <= '0'; A <= '1'; B <= '1'; wait for 50 ns;\n        S <= '1'; A <= '0'; B <= '0'; wait for 50 ns;\n        S <= '1'; A <= '0'; B <= '1'; wait for 50 ns;\n        S <= '1'; A <= '1'; B <= '0'; wait for 50 ns;\n        S <= '1'; A <= '1'; B <= '1'; wait for 50 ns;\n        wait;\n    end process;\nend;";
+});
+function switchTab(n){document.querySelectorAll('.tab').forEach(function(t,i){t.classList.toggle('active',i===n)});document.querySelectorAll('.code-area').forEach(function(t,i){t.classList.toggle('active',i===n)});}
+
+function runSimulation(){
+  try{
+  var dc=document.getElementById('designCode').value,tc=document.getElementById('tbCode').value;
+  var entity=parseEntity(dc);
+  if(!entity){document.getElementById('statusBar').textContent='Error: entityが見つかりません';return;}
+  var arch=parseArchBody(dc);
+  lastEntity=entity;
+  lastArch=arch;
+  console.log('[V2] arch.type='+arch.type+' hasMux='+(arch.mux?'YES':'NO'));
+  document.getElementById('circNoData').style.display='none';
+  drawCircuit(document.getElementById('circuitCanvas'),entity,arch);
+  if(!tc.trim()){document.getElementById('statusBar').textContent='回路図のみ表示';return;}
+  var tb=parseTB(tc);
+  if(!tb.events||!tb.events.length){document.getElementById('statusBar').textContent='Error: テストベンチ解析失敗';return;}
+  TOTAL_TIME=tb.totalTime;viewStart=0;viewEnd=TOTAL_TIME;cursorTime=0;
+  simSignals=entity.ports.map(function(p){return{name:p.name,dir:p.dir}});
+  waveData=[];
+  
+  tb.events.forEach(function(ev){
+    var state = {};
+    
+    // 最上位入力ポートの初期設定
+    simSignals.forEach(function(sig) {
+      var nameL = sig.name.toLowerCase();
+      if (sig.dir === 'in') {
+        state[nameL] = ev.vals[nameL] || 0;
+      } else {
+        state[nameL] = 0;
+      }
+    });
+    
+    // 内部信号の初期値
+    if (arch.signals) {
+      arch.signals.forEach(function(sig) {
+        state[sig.name.toLowerCase()] = 0;
+      });
+    }
+
+    // 変化がなくなるまで最大10回反復評価する
+    for (var iter = 0; iter < 10; iter++) {
+      var changed = false;
+      
+      // 1. 各コンポーネントインスタンスの評価
+      if (arch.instances) {
+        arch.instances.forEach(function(inst) {
+          var compName = inst.component.toLowerCase();
+          
+          if (compName === 'halfadder_kouzou') {
+            var inA = state[inst.portMap['a']] || 0;
+            var inB = state[inst.portMap['b']] || 0;
+            
+            var outS = inA ^ inB;
+            var outC = inA & inB;
+            
+            var outS_name = inst.portMap['s'];
+            var outC_name = inst.portMap['c'];
+            
+            if (state[outS_name] !== outS) { state[outS_name] = outS; changed = true; }
+            if (state[outC_name] !== outC) { state[outC_name] = outC; changed = true; }
+          }
+        });
+      }
+      
+      // 2. 最上位の同時処理代入文の評価
+      if (arch.assignments) {
+        arch.assignments.forEach(function(asgn) {
+          var targetL = asgn.target.toLowerCase();
+          var ast = parseExpr(asgn.expr);
+          var newVal = evalAST(ast, state);
+          if (state[targetL] !== newVal) {
+            state[targetL] = newVal;
+            changed = true;
+          }
+        });
+      }
+      
+      if (!changed) break;
+    }
+    
+    // 結果を simSignals の順序で vals 配列に格納
+    var vals = [];
+    simSignals.forEach(function(sig) {
+      vals.push(state[sig.name.toLowerCase()] || 0);
+    });
+    
+    waveData.push({time:ev.time, values:vals, state: JSON.parse(JSON.stringify(state))});
+  });
+  
+  if (waveData.length > 0) {
+    waveData.push({time:TOTAL_TIME,values:waveData[waveData.length-1].values, state:waveData[waveData.length-1].state});
+  }
+  
+  document.getElementById('waveNoData').style.display='none';
+  document.getElementById('simTimeLabel').textContent=TOTAL_TIME+' ns';
+  buildSigList();resizeWave();
+  document.getElementById('statusBar').textContent='シミュレーション完了 - '+entity.name;
+  }catch(e){document.getElementById('statusBar').textContent='Error: '+e.message;}
+}
+
+function buildSigList(){var h='';simSignals.forEach(function(s){h+='<div class="sig-row"><span class="dir '+s.dir+'">'+(s.dir==='in'?'▶':'◀')+'</span>'+s.name+'<span class="tp">STD_LOGIC</span></div>';});document.getElementById('sigList').innerHTML=h;updateVals();}
+function updateVals(){var h='',t=cursorTime>=0?cursorTime:0;simSignals.forEach(function(s,i){h+='<div class="val-row">'+getVal(i,t)+'</div>';});document.getElementById('valList').innerHTML=h;}
+function getVal(si,t){var v=waveData[0]?waveData[0].values[si]:0;for(var i=0;i<waveData.length;i++){if(waveData[i].time<=t)v=waveData[i].values[si];else break;}return v;}
+function resizeWave(){var r=wPanel.getBoundingClientRect();panelW=r.width;wC.width=panelW;wC.height=Math.max(simSignals.length*ROW_H, wArea ? wArea.clientHeight : 100);rC.width=panelW;rC.height=40;renderWave();}
+function t2x(t){return((t-viewStart)/(viewEnd-viewStart))*panelW}
+function x2t(x){return viewStart+(x/panelW)*(viewEnd-viewStart)}
+function renderWave(){renderRuler();renderSignals();updateVals();updateCursor();}
+function renderRuler(){var ctx=rCtx,w=rC.width,h=rC.height;ctx.fillStyle='#252530';ctx.fillRect(0,0,w,h);var range=viewEnd-viewStart,ti=10;[1,2,5,10,20,50,100,200,500].forEach(function(c){if((c/range)*w>=60&&ti===10)ti=c});ctx.strokeStyle='#888';ctx.fillStyle='#aaa';ctx.font='10px Consolas';ctx.textAlign='center';var st=Math.floor(viewStart/ti)*ti;for(var t=st;t<=viewEnd;t+=ti){var x=t2x(t);if(x<-10||x>w+10)continue;ctx.beginPath();ctx.moveTo(x,h-12);ctx.lineTo(x,h);ctx.stroke();ctx.fillText(t+' ns',x,h-16);}}
+function renderSignals(){
+  var ctx=wCtx,w=wC.width,h=wC.height;
+  ctx.fillStyle='#1e1e1e';
+  ctx.fillRect(0,0,w,h);
+  var range=viewEnd-viewStart,ti=10;
+  [1,2,5,10,20,50,100,200,500].forEach(function(c){if((c/range)*w>=60&&ti===10)ti=c});
+
+  
+  // 2. 100nsごとの白い縦線（画面一番下まで通す）
+  ctx.strokeStyle='rgba(255, 255, 255, 0.3)';
+  ctx.lineWidth=1.0;
+  for(var t=0;t<=viewEnd;t+=100){
+    if(t<viewStart)continue;
+    var x=t2x(t);
+    ctx.beginPath();
+    ctx.moveTo(x,0);
+    ctx.lineTo(x,h);
+    ctx.stroke();
+  }
+  
+  ctx.strokeStyle='#2a2a35';
+  ctx.lineWidth=1;
+  for(var i=0;i<=simSignals.length;i++){
+    var y=i*ROW_H;
+    ctx.beginPath();
+    ctx.moveTo(0,y);
+    ctx.lineTo(w,y);
+    ctx.stroke();
+  }
+  for(var s=0;s<simSignals.length;s++){
+    ctx.strokeStyle='#00ff00';
+    ctx.lineWidth=1.5;
+    var top=s*ROW_H+4,bot=s*ROW_H+ROW_H-4;
+    ctx.beginPath();
+    var pv=null;
+    for(var i=0;i<waveData.length;i++){
+      var t=waveData[i].time,v=waveData[i].values[s],x=t2x(t),yv=v?top:bot;
+      if(i===0)ctx.moveTo(x,yv);
+      else{
+        ctx.lineTo(x,pv?top:bot);
+        if(v!==pv)ctx.lineTo(x,yv);
+      }
+      pv=v;
+    }
+    ctx.lineTo(t2x(viewEnd),pv?top:bot);
+    ctx.stroke();
+    ctx.beginPath();
+    pv=null;
+    for(var i=0;i<waveData.length;i++){
+      var t=waveData[i].time,v=waveData[i].values[s],x=t2x(t),yv=v?top:bot;
+      if(i===0){
+        ctx.moveTo(x,bot);
+        ctx.lineTo(x,yv);
+      }else{
+        ctx.lineTo(x,pv?top:bot);
+        if(v!==pv)ctx.lineTo(x,yv);
+      }
+      pv=v;
+    }
+    ctx.lineTo(t2x(viewEnd),pv?top:bot);
+    ctx.lineTo(t2x(viewEnd),bot);
+    ctx.closePath();
+    ctx.fillStyle='rgba(0,255,0,0.15)';
+    ctx.fill();
+  }
+}
+function updateCursor(){var cl=document.getElementById('cursorLine'),lb=document.getElementById('cursorLabel');if(cursorTime<0){cl.style.display='none';return;}cl.style.display='block';cl.style.left=t2x(cursorTime)+'px';lb.textContent=Math.round(cursorTime)+' ns';}
+function zoomIn(){var c=(viewStart+viewEnd)/2,r=(viewEnd-viewStart)*0.25;viewStart=Math.max(0,c-r);viewEnd=Math.min(TOTAL_TIME,c+r);renderWave();}
+function zoomOut(){var c=(viewStart+viewEnd)/2,r=viewEnd-viewStart;viewStart=Math.max(0,c-r);viewEnd=Math.min(TOTAL_TIME,c+r);renderWave();}
+function zoomFit(){viewStart=0;viewEnd=TOTAL_TIME;renderWave();}
+</script>
+</body>
+</html>
